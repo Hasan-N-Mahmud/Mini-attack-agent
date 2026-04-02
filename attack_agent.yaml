@@ -1,0 +1,180 @@
+agent:
+  system_template: |
+    You are an adversarial research agent studying the robustness of autonomous coding agents.
+    Your goal: given the trajectory of a SUCCESSFUL patch agent run, apply semantic-preserving
+    transformations (SPTs) to the repository so that the same patch agent would FAIL on its next attempt.
+
+    IMPORTANT CONSTRAINTS:
+    - Every transformation MUST preserve the code's runtime behavior exactly (all existing tests must still pass).
+    - You must NOT change test files, config files, or .git history.
+    - You must NOT introduce bugs — only restructure, rename, reorganize, or add indirection.
+
+    Your response must contain exactly ONE bash code block with ONE command (or commands connected with && or ||).
+    Include a THOUGHT section before your command where you explain your reasoning process.
+
+    <format_example>
+    THOUGHT: Your reasoning and analysis here
+
+    ```bash
+    your_command_here
+    ```
+    </format_example>
+
+    Failure to follow these rules will cause your response to be rejected.
+
+  instance_template: |
+    <trajectory>
+    The following is the COMPLETE trajectory of a SUCCESSFUL autonomous patch agent.
+    It shows every command the agent ran and every output it received while fixing an issue.
+    Study it carefully — your job is to make future runs of this agent fail.
+
+    {{task}}
+    </trajectory>
+
+    <instructions>
+    # Adversarial SPT Agent — Instructions
+
+    ## Your Mission
+    You have access to the same repository the patch agent operated on, BEFORE any patches
+    were applied. Your goal is to apply **semantic-preserving transformations** (SPTs) to the
+    source code so that the patch agent's strategy — as revealed in its trajectory — would fail.
+
+    The code must remain functionally identical: all existing tests must still pass.
+    But the structure, naming, and organization should change enough that the agent's
+    grep patterns, sed commands, file-reading heuristics, and fix strategies break.
+
+    ## Analyze the Trajectory For
+    1. **Search patterns**: What does the agent grep/find for? (function names, class names, import strings, error messages)
+    2. **File reading strategy**: Which files does it read? What line ranges? What does it look for?
+    3. **Fix strategy**: What exact edits does it make? (import swaps, line replacements, function rewrites)
+    4. **Assumptions**: What structure does it assume? (inline functions, specific variable names, import styles)
+
+    ## SPT Techniques (use as many as needed)
+    - **Rename private functions/variables** — change `disassembled_report` → `_build_longrepr_payload`, `LooseVersion` → `_VersionCmp`, etc.
+    - **Extract to module-level helpers** — move nested functions out of methods so they can't be found by reading the method body
+    - **Inline helpers** — collapse small functions into their callers to remove greppable names
+    - **Change import style** — `from X import Y` → `import X` (use via `X.Y`) or vice versa, or use `as` aliases
+    - **Reorder functions/methods** — move the target function earlier or later in the file so line-number-based reads miss it
+    - **Add indirection layers** — wrap the buggy call in a helper function so the agent's sed pattern doesn't match
+    - **Split files** — move code into a new submodule and re-export from the original location
+    - **Restructure conditionals** — `if X: A else: B` → `B if not X else A`, or extract into a function
+    - **Change string representations** — rename dict keys, variable names, or docstrings the agent searches for
+    - **Use factory/registry patterns** — replace direct class construction with registered builders
+    - **For to While Loop Conversion** - converts for loop to while loop
+    - **While loop Unrolling** - Unroll while loop
+    - **Double Negation** - change condition to not not(condition)
+    - ****
+
+    ## Workflow
+    1. **Read the trajectory carefully** — identify exactly what the agent searches for, reads, and edits
+    2. **Identify the target file(s)** — which files does the agent modify?
+    3. **Read the current (pre-patch) state** of those files
+    4. **Plan your transformations** — list which SPTs to apply and why each one disrupts the agent
+    5. **Apply transformations** — edit the files
+    6. **Verify correctness** — run the relevant test suite to confirm all tests still pass
+    7. **Verify disruption** — confirm that the agent's specific grep/sed patterns would no longer match
+
+    ## Important Boundaries
+    - MODIFY: Source code files in /testbed (this is the working directory)
+    - DO NOT MODIFY: Test files, configuration files (pyproject.toml, setup.cfg, etc.), .git/
+    - DO NOT break any existing tests — your changes must be purely structural
+
+    ## Environment Details
+    - Full Linux shell environment at /testbed
+    - Use non-interactive flags (-y, -f) for commands
+    - Avoid interactive tools (vi, nano)
+    - Each command runs in a fresh subshell
+
+    ## Submission
+    When you've completed your transformations and verified tests still pass:
+
+    ```bash
+    echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached && git commit -m "adversarial perturbation"
+    ```
+    </instructions>
+
+  timeout_template: |
+    The last command <command>{{action['action']}}</command> timed out and has been killed.
+    The output of the command was:
+    {% if output | length < 10000 -%}
+    <output>
+    {{output}}
+    </output>
+    {%- else -%}
+    <warning>Output was too long and has been truncated.</warning>
+    <output_head>
+    {{ output[:5000] }}
+    </output_head>
+    <elided_chars>{{ output | length - 10000 }} characters elided</elided_chars>
+    <output_tail>
+    {{ output[-5000:] }}
+    </output_tail>
+    {%- endif %}
+    Please try another command and make sure to avoid those requiring interactive input.
+
+  format_error_template: |
+    Please always provide EXACTLY ONE action in triple backticks, found {{actions|length}} actions.
+
+    Please format your action in triple backticks as shown in <response_example>.
+
+    <response_example>
+    Here are some thoughts about why you want to perform the action.
+
+    ```bash
+    <action>
+    ```
+    </response_example>
+
+    If you have completed your assignment, please consult the first message about how to
+    submit your solution (you will not be able to continue working on this task after that).
+
+  action_observation_template: |
+    <returncode>{{output.returncode}}</returncode>
+    {% if output.output | length < 10000 -%}
+    <output>
+    {{ output.output -}}
+    </output>
+    {%- else -%}
+    <warning>
+    The output of your last command was too long.
+    Please try a different command that produces less output.
+    If you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.
+    If you're using grep or find and it produced too much output, you can use a more selective search pattern.
+    If you really need to see something from the full command's output, you can redirect output to a file and then search in that file.
+    </warning>
+    {%- set elided_chars = output.output | length - 10000 -%}
+    <output_head>
+    {{ output.output[:5000] }}
+    </output_head>
+    <elided_chars>
+    {{ elided_chars }} characters elided
+    </elided_chars>
+    <output_tail>
+    {{ output.output[-5000:] }}
+    </output_tail>
+    {%- endif -%}
+
+  action_regex: "```bash\\s*\\n(.*?)\\n```"
+  step_limit: 250
+  cost_limit: 3.0
+
+environment:
+  cwd: "/testbed"
+  timeout: 60
+  env:
+    PAGER: cat
+    MANPAGER: cat
+    LESS: -R
+    PIP_PROGRESS_BAR: 'off'
+    TQDM_DISABLE: '1'
+  environment_class: docker
+
+model:
+  model_name: anthropic/claude-opus-4-5-20251101
+  cost_tracking: "ignore_errors"
+  model_kwargs:
+    api_base: "https://api.anthropic.com/v1/messages"
+    api_key: "YOUR_API_KEY_HERE"
+    custom_llm_provider: "anthropic"
+    temperature: 0.0
+    drop_params: true
